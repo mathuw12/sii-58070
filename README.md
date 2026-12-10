@@ -26,4 +26,4 @@ Se añade un nuevo programa, bot, que controla automáticamente la raqueta del j
 
 ## Práctica 4: Concurrencia (cliente-servidor con tuberías e hilos)
 
-Se separa el probram en dos: servidor y cliente.
+Se separa el programa en dos: servidor y cliente.
