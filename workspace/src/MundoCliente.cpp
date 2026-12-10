@@ -28,9 +28,10 @@ CMundo::CMundo()
 CMundo::~CMundo()
 {
       //close(fd_logger);
-        close(fd_serv_cli); //Cerramos la tuberia
-        close(fd_cli_serv); //En ambos sentidos
-        unlink("/tmp/FIFO_CLI_SERV");
+      //close(fd_serv_cli); //Cerramos la tuberia
+      //close(fd_cli_serv); //En ambos sentidos
+      //unlink("/tmp/FIFO_CLI_SERV");
+        s_comunicacion.Close();                       // cerrar el socket con el servidor
         munmap(pdatos, sizeof(DatosMemCompartida));
         unlink("/tmp/DATOS_BOT");
 }
@@ -143,9 +144,16 @@ void CMundo::OnTimer(int value)
 
         //Recibir el estado del juego del servidor
         char datos[200];
-        int n = read(fd_serv_cli, datos, sizeof(datos));
-        if (n <= 0) {          // el servidor ha terminado
-                exit(0);
+      //int n = read(fd_serv_cli, datos, sizeof(datos));
+      //if (n <= 0) {          // el servidor ha terminado
+                //exit(0);
+      //}
+        int recibidos = 0;
+        while (recibidos < (int)sizeof(datos)) {
+                int n = s_comunicacion.Receive(datos + recibidos, sizeof(datos) - recibidos);
+                if (n <= 0)              // el servidor ha terminado o se ha desconectado
+                        exit(0);
+                recibidos += n;
         }
         sscanf(datos, "%f %f %f %f %f %f %f %f %f %f %d %d",
                 &esfera.centro.x, &esfera.centro.y,
@@ -207,7 +215,8 @@ void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
         //El cliente no cmabia velocidades
         char cad[100];
         sprintf(cad, "%c", key);
-        write(fd_cli_serv, cad, sizeof(cad));
+      //write(fd_cli_serv, cad, sizeof(cad));
+       s_comunicacion.Send(cad, sizeof(cad));   // enviar la tecla al servidor
 
 //	switch(key)
 //	{
@@ -276,22 +285,22 @@ void CMundo::Init()
         close(fd_mem);
         pdatos->accion = 0;
       //FIFO servidor->cliente (la crea el servidor)
-        fd_serv_cli = open("/tmp/FIFO_SERV_CLI", O_RDONLY);
-        if (fd_serv_cli < 0) {
-                perror("No puede abrirse el FIFO servidor-cliente");
-                exit(1);
-        }
+      //fd_serv_cli = open("/tmp/FIFO_SERV_CLI", O_RDONLY);
+      //if (fd_serv_cli < 0) {
+              //perror("No puede abrirse el FIFO servidor-cliente");
+              //exit(1);
+      //}
       //FIFO cliente->servidor(la crea el cliente)
-        unlink("/tmp/FIFO_CLI_SERV");
-        if (mkfifo("/tmp/FIFO_CLI_SERV", 0600) < 0) {
-                perror("No puede crearse el FIFO cliente-servidor");
-                exit(1);
-        }
-        fd_cli_serv = open("/tmp/FIFO_CLI_SERV", O_WRONLY);
-        if (fd_cli_serv < 0) {
-                perror("No puede abrirse el FIFO cliente-servidor");
-                exit(1);
-        }
+      //unlink("/tmp/FIFO_CLI_SERV");
+      //if (mkfifo("/tmp/FIFO_CLI_SERV", 0600) < 0) {
+              //perror("No puede crearse el FIFO cliente-servidor");
+              //exit(1);
+      //}
+      //fd_cli_serv = open("/tmp/FIFO_CLI_SERV", O_WRONLY);
+      //if (fd_cli_serv < 0) {
+              //perror("No puede abrirse el FIFO cliente-servidor");
+              //exit(1);
+      //}
 
       //fd_logger = open("/tmp/FIFO_LOGGER", O_WRONLY);
       //if (fd_logger < 0) {
@@ -299,4 +308,19 @@ void CMundo::Init()
               //exit(1);
 
       //}
+        // Pedir el nombre del jugador por teclado
+        char nombre[100];
+        printf("Introduce tu nombre: ");
+        scanf("%99s", nombre);
+
+        // Conectarse al servidor (misma IP y puerto que en el servidor)
+        char ip[] = "127.0.0.1";
+        int puerto = 12000;
+        if (s_comunicacion.Connect(ip, puerto) < 0) {
+                printf("No se ha podido conectar con el servidor\n");
+                exit(1);
+        }
+
+        // Enviar el nombre al servidor
+        s_comunicacion.Send(nombre, sizeof(nombre));
 }

@@ -16,6 +16,7 @@
 #include "Esfera.h"
 #include "Raqueta.h"
 #include "DatosMemCompartida.h"
+#include "Socket.h"
 
 class CMundo
 {
@@ -38,8 +39,9 @@ public:
 
 	int puntos1;
 	int puntos2;
-        int fd_serv_cli; //FIFO servidor->cliente (coordenadas)
-        int fd_cli_serv; //FIFO cliente->servidor (teclas)
+      //int fd_serv_cli; //FIFO servidor->cliente (coordenadas)
+      //int fd_cli_serv; //FIFO cliente->servidor (teclas)
+        Socket s_comunicacion;   // socket para hablar con el servidor
       //int fd_logger;
         DatosMemCompartida *pdatos;
 };
