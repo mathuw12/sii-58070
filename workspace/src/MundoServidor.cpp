@@ -27,12 +27,13 @@ void* hilo_comandos(void* d)
 void CMundo::RecibeComandosJugador()
 {
         // Esperar a que el cliente cree la FIFO y abrirla en lectura
-        while ((fd_cli_serv = open("/tmp/FIFO_CLI_SERV", O_RDONLY)) < 0)
-                usleep(100000);
+        // while ((fd_cli_serv = open("/tmp/FIFO_CLI_SERV", O_RDONLY)) < 0)
+               // usleep(100000);
 
         while (1) {
                 char cad[100];
-                int n = read(fd_cli_serv, cad, sizeof(cad));
+                //int n = read(fd_cli_serv, cad, sizeof(cad));
+                int n = s_comunicacion.Receive(cad, sizeof(cad));   // espera una tecla por el socket
                 if (n <= 0)        // el cliente ha cerrado
                         break;
                 unsigned char key;
@@ -56,9 +57,11 @@ CMundo::CMundo()
 CMundo::~CMundo()
 {
         close(fd_logger);
-        close(fd_serv_cli);  //Hay que cerrar la tuberia con el cliente
-        close(fd_cli_serv);  //Y con el servidor
-        unlink("/tmp/FIFO_SERV_CLI"); //Tambien el fichereo relacionado con la tuberia
+        s_comunicacion.Close();   // cerrar el socket con el cliente
+        s_conexion.Close();       // cerrar el socket de escucha
+      //close(fd_serv_cli);  //Hay que cerrar la tuberia con el cliente
+      //close(fd_cli_serv);  //Y con el servidor
+      //unlink("/tmp/FIFO_SERV_CLI"); //Tambien el fichereo relacionado con la tuberia
       //munmap(pdatos, sizeof(DatosMemCompartida));
       //unlink("/tmp/DATOS_BOT");
 }
@@ -210,7 +213,8 @@ void CMundo::OnTimer(int value)
                 jugador1.x1, jugador1.y1, jugador1.x2, jugador1.y2,
                 jugador2.x1, jugador2.y1, jugador2.x2, jugador2.y2,
                 puntos1, puntos2);
-        write(fd_serv_cli, datos, sizeof(datos));
+      //write(fd_serv_cli, datos, sizeof(datos));
+      s_comunicacion.Send(datos, sizeof(datos));   // enviar el estado del juego por el socket
 
         if (puntos1 >= 3 || puntos2 >= 3)
         {
@@ -294,26 +298,44 @@ void CMundo::Init()
       //close(fd_mem);
       //pdatos->accion = 0;
 
-        fd_logger = open("/tmp/FIFO_LOGGER", O_WRONLY);
-        if (fd_logger < 0) {
-                perror("No puede abrirse el FIFO");
-                exit(1);
+      fd_logger = open("/tmp/FIFO_LOGGER", O_WRONLY);
+      if (fd_logger < 0) {
+              perror("No puede abrirse el FIFO");
+              exit(1);
 
-        }
+      }
 
-        unlink("/tmp/FIFO_CLI_SERV"); //Borrar la FIFO de teclas si quedó de una ejecución anterior
+      //unlink("/tmp/FIFO_CLI_SERV"); //Borrar la FIFO de teclas si quedó de una ejecución anterior
 
       //FIFO servidor->cliente
-        unlink("/tmp/FIFO_SERV_CLI");
-        if (mkfifo("/tmp/FIFO_SERV_CLI", 0600) < 0) {
-                perror("No puede crearse el FIFO servidor-cliente");
+      //unlink("/tmp/FIFO_SERV_CLI");
+      //if (mkfifo("/tmp/FIFO_SERV_CLI", 0600) < 0) {
+              //perror("No puede crearse el FIFO servidor-cliente");
+              //exit(1);
+      //}
+      //fd_serv_cli = open("/tmp/FIFO_SERV_CLI", O_WRONLY);
+      //if (fd_serv_cli < 0) {
+              //perror("No puede abrirse el FIFO servidor-cliente");
+              //exit(1);
+      //}
+
+     //pthread_create(&thid1, NULL, hilo_comandos, this); //Hilo que recibe las teclas del cliente
+
+        // Socket de conexión: IP y puerto donde escucha el servidor
+        char ip[] = "127.0.0.1";
+        int puerto = 12000;
+        if (s_conexion.InitServer(ip, puerto) < 0) {
+                printf("No se ha podido iniciar el servidor\n");
                 exit(1);
         }
-        fd_serv_cli = open("/tmp/FIFO_SERV_CLI", O_WRONLY);
-        if (fd_serv_cli < 0) {
-                perror("No puede abrirse el FIFO servidor-cliente");
-                exit(1);
-        }
+
+        // Esperar a que se conecte un cliente (se bloquea aquí)
+        s_comunicacion = s_conexion.Accept();
+
+        // Recibir el nombre del cliente e imprimirlo
+        char nombre[100];
+        s_comunicacion.Receive(nombre, sizeof(nombre));
+        printf("Se ha conectado el cliente: %s\n", nombre);
 
         pthread_create(&thid1, NULL, hilo_comandos, this); //Hilo que recibe las teclas del cliente
 }

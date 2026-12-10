@@ -17,6 +17,7 @@
 #include "Esfera.h"
 #include "Raqueta.h"
 //#include "DatosMemCompartida.h"
+#include "Socket.h"
 
 class CMundo
 {
@@ -40,8 +41,10 @@ public:
 	int puntos1;
 	int puntos2;
         int fd_logger;
-        int fd_serv_cli; //FIFO seridor->cliente (coordenadas)
-        int fd_cli_serv; //FIFO cliente->servidor (teclas)
+        //int fd_serv_cli; //FIFO seridor->cliente (coordenadas)
+        //int fd_cli_serv; //FIFO cliente->servidor (teclas)
+        Socket s_conexion;      // socket para escuchar y aceptar al cliente
+        Socket s_comunicacion;  // socket para hablar con el cliente (lo devuelve Accept)
         pthread_t thid1; //Hilo que recibe las teclas
 
         void RecibeComandosJugador(); //Metodo que ejecutara el hilo
