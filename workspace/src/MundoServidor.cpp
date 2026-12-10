@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/mman.h>
+#include <signal.h>
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -17,31 +18,112 @@
 #include <math.h>
 
 // Función que ejecuta el hilo: llama al método del objeto
-void* hilo_comandos(void* d)
-{
-        CMundo* p = (CMundo*) d;
-        p->RecibeComandosJugador();
-        return NULL;
-}
+//void* hilo_comandos(void* d)
+//{
+      //CMundo* p = (CMundo*) d;
+      //p->RecibeComandosJugador();
+      //return NULL;
+//}
 
-void CMundo::RecibeComandosJugador()
-{
+//void CMundo::RecibeComandosJugador()
+//{
         // Esperar a que el cliente cree la FIFO y abrirla en lectura
         // while ((fd_cli_serv = open("/tmp/FIFO_CLI_SERV", O_RDONLY)) < 0)
                // usleep(100000);
 
+      //while (1) {
+              //char cad[100];
+                //int n = read(fd_cli_serv, cad, sizeof(cad));
+                //int n = s_comunicacion.Receive(cad, sizeof(cad));   // espera una tecla por el socket
+              //if (n <= 0)        // el cliente ha cerrado
+                      //break;
+              //unsigned char key;
+              //sscanf(cad, "%c", &key);
+              //if (key == 's') jugador1.velocidad.y = -4;
+              //if (key == 'w') jugador1.velocidad.y = 4;
+              //if (key == 'l') jugador2.velocidad.y = -4;
+              //if (key == 'o') jugador2.velocidad.y = 4;
+      //}
+//}
+
+// Datos que se pasan a cada hilo de cliente: el objeto y el índice del cliente
+struct DatosHilo {
+        CMundo* mundo;
+        int indice;
+};
+
+// Hilo que acepta conexiones
+void* hilo_conexiones(void* d)
+{
+        CMundo* p = (CMundo*) d;
+        p->GestionaConexiones();
+        return NULL;
+}
+
+// Hilo de cada cliente: recibe sus teclas
+void* hilo_comandos(void* d)
+{
+        DatosHilo* datos = (DatosHilo*) d;
+        datos->mundo->RecibeComandosJugador(datos->indice);
+        delete datos;                    // se creó con new en GestionaConexiones
+        return NULL;
+}
+
+void CMundo::GestionaConexiones()
+{
+        while (1) {
+                Socket s = s_conexion.Accept();          // espera a un cliente nuevo (se bloquea)
+
+                char nombre[100];
+                if (s.Receive(nombre, sizeof(nombre)) < 0)  // lo primero que envía el cliente es su nombre
+                        break;
+                      //continue;
+
+                pthread_mutex_lock(&mutex_conexiones);
+                int indice = conexiones.size();          // 0 = primer cliente, 1 = segundo
+                if (indice >= 2) {                       // solo hay dos raquetas
+                        pthread_mutex_unlock(&mutex_conexiones);
+                        printf("Partida completa: se rechaza a %s\n", nombre);
+                        s.Close();
+                        continue;
+                }
+                conexiones.push_back(s);                 // guardar su socket
+                nombres.push_back(nombre);               // y su nombre
+                pthread_mutex_unlock(&mutex_conexiones);
+
+                printf("Se ha conectado %s: controla el jugador %d\n", nombre, indice + 1);
+
+                // Crear un hilo para recibir las teclas de este cliente
+                DatosHilo* datos = new DatosHilo;
+                datos->mundo = this;
+                datos->indice = indice;
+                pthread_t th;
+                pthread_create(&th, NULL, hilo_comandos, datos);
+        }
+}
+
+void CMundo::RecibeComandosJugador(int indice)
+{
+        // Copia del socket de este cliente (la clase Socket solo guarda el descriptor)
+        pthread_mutex_lock(&mutex_conexiones);
+        Socket s = conexiones[indice];
+        pthread_mutex_unlock(&mutex_conexiones);
+
         while (1) {
                 char cad[100];
-                //int n = read(fd_cli_serv, cad, sizeof(cad));
-                int n = s_comunicacion.Receive(cad, sizeof(cad));   // espera una tecla por el socket
-                if (n <= 0)        // el cliente ha cerrado
+                if (s.Receive(cad, sizeof(cad)) < 0)     // el cliente se ha desconectado
                         break;
                 unsigned char key;
                 sscanf(cad, "%c", &key);
-                if (key == 's') jugador1.velocidad.y = -4;
-                if (key == 'w') jugador1.velocidad.y = 4;
-                if (key == 'l') jugador2.velocidad.y = -4;
-                if (key == 'o') jugador2.velocidad.y = 4;
+
+                if (indice == 0) {                       // primer cliente -> jugador 1
+                        if (key == 's') jugador1.velocidad.y = -4;
+                        if (key == 'w') jugador1.velocidad.y = 4;
+                }
+                else if (indice == 1) {                  // segundo cliente -> jugador 2
+                        if (key == 'l') jugador2.velocidad.y = -4;
+                        if (key == 'o') jugador2.velocidad.y = 4;
+                }
         }
 }
 
@@ -57,7 +139,9 @@ CMundo::CMundo()
 CMundo::~CMundo()
 {
         close(fd_logger);
-        s_comunicacion.Close();   // cerrar el socket con el cliente
+      //s_comunicacion.Close();   // cerrar el socket con el cliente
+        for (int i = 0; i < conexiones.size(); i++)
+                conexiones[i].Close();           // cerrar el socket de cada cliente
         s_conexion.Close();       // cerrar el socket de escucha
       //close(fd_serv_cli);  //Hay que cerrar la tuberia con el cliente
       //close(fd_cli_serv);  //Y con el servidor
@@ -159,7 +243,12 @@ void CMundo::OnTimer(int value)
 {
 	jugador1.Mueve(0.025f);
 	jugador2.Mueve(0.025f);
-	esfera.Mueve(0.025f);
+      //esfera.Mueve(0.025f);
+        pthread_mutex_lock(&mutex_conexiones);
+        int n_clientes = conexiones.size();
+        pthread_mutex_unlock(&mutex_conexiones);
+        if (n_clientes >= 2)            // la pelota solo se mueve con los dos jugadores conectados
+                esfera.Mueve(0.025f);
 	int i;
 	for(i=0;i<paredes.size();i++)
 	{
@@ -214,7 +303,11 @@ void CMundo::OnTimer(int value)
                 jugador2.x1, jugador2.y1, jugador2.x2, jugador2.y2,
                 puntos1, puntos2);
       //write(fd_serv_cli, datos, sizeof(datos));
-      s_comunicacion.Send(datos, sizeof(datos));   // enviar el estado del juego por el socket
+      //s_comunicacion.Send(datos, sizeof(datos));   // enviar el estado del juego por el socket
+        pthread_mutex_lock(&mutex_conexiones);
+        for (int i = 0; i < conexiones.size(); i++)
+                conexiones[i].Send(datos, sizeof(datos));   // enviar el estado a cada cliente
+        pthread_mutex_unlock(&mutex_conexiones);
 
         if (puntos1 >= 3 || puntos2 >= 3)
         {
@@ -321,6 +414,9 @@ void CMundo::Init()
 
      //pthread_create(&thid1, NULL, hilo_comandos, this); //Hilo que recibe las teclas del cliente
 
+        signal(SIGPIPE, SIG_IGN);                    // que no muera si un cliente se desconecta
+        pthread_mutex_init(&mutex_conexiones, NULL);
+
         // Socket de conexión: IP y puerto donde escucha el servidor
         char ip[] = "127.0.0.1";
         int puerto = 12000;
@@ -330,12 +426,13 @@ void CMundo::Init()
         }
 
         // Esperar a que se conecte un cliente (se bloquea aquí)
-        s_comunicacion = s_conexion.Accept();
+      //s_comunicacion = s_conexion.Accept();
 
         // Recibir el nombre del cliente e imprimirlo
-        char nombre[100];
-        s_comunicacion.Receive(nombre, sizeof(nombre));
-        printf("Se ha conectado el cliente: %s\n", nombre);
+      //char nombre[100];
+      //s_comunicacion.Receive(nombre, sizeof(nombre));
+      //printf("Se ha conectado el cliente: %s\n", nombre);
 
-        pthread_create(&thid1, NULL, hilo_comandos, this); //Hilo que recibe las teclas del cliente
+      //pthread_create(&thid1, NULL, hilo_comandos, this); //Hilo que recibe las teclas del cliente
+        pthread_create(&thid_conexiones, NULL, hilo_conexiones, this); // hilo que acepta clientes
 }
